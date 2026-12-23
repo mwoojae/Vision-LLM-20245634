@@ -35,7 +35,8 @@ show_mask = False
 trail = deque(maxlen=40)   # AI가 추적한 컵이 지나간 자리
 
 state = "READY"            # READY -> SHUFFLE -> GUESS -> LIFT -> RESULT
-cups = []                  # 컵 3개의 [x, y, 반지름, x속도, y속도]
+cups = []                  # 컵 3개의 [x, y, 반지름]
+filters = []               # 컵마다 하나씩 쓰는 칼만 필터
 last_ball = None           # 공이 마지막으로 보인 위치
 gone_time = 0              # 공이 마지막으로 보인 시각
 seen = 0                   # 공이 연속으로 보인 프레임 수
@@ -95,24 +96,44 @@ def nearest_cup(px, py):
     return i, d[i]
 
 
-def track(cups, found):
-    """컵 3개의 새 위치를 이전 번호와 짝짓기"""
-    # 지금까지의 속도로 다음 위치 예상
-    guess = [(c[0] + c[3], c[1] + c[4]) for c in cups]
+def make_filter(x, y):
+    """컵 하나를 추적할 칼만 필터. 상태는 [x, y, x속도, y속도], 측정값은 [x, y]"""
+    kf = cv2.KalmanFilter(4, 2)
+    # 다음 위치 = 지금 위치 + 속도. 속도는 조금씩 줄어든다고 가정(0.95)
+    kf.transitionMatrix = np.array([[1, 0, 1, 0],
+                                    [0, 1, 0, 1],
+                                    [0, 0, 0.95, 0],
+                                    [0, 0, 0, 0.95]], dtype=np.float32)
+    # 카메라로는 위치만 잴 수 있음
+    kf.measurementMatrix = np.eye(2, 4, dtype=np.float32)
+    # 예측이 틀릴 수 있는 정도: 손으로 섞으면 속도가 자주 바뀌므로 속도 쪽을 크게
+    kf.processNoiseCov = np.diag([1, 1, 25, 25]).astype(np.float32)
+    # 카메라로 잰 위치가 틀릴 수 있는 정도
+    kf.measurementNoiseCov = np.eye(2, dtype=np.float32) * 4
+    kf.errorCovPost = np.eye(4, dtype=np.float32) * 10
+    kf.statePost = np.array([[x], [y], [0], [0]], dtype=np.float32)
+    return kf
 
-    if len(found) < 3:     # 컵이 겹치거나 가려지면 예상 위치로 버티기
-        for c, (x, y) in zip(cups, guess):
-            c[0], c[1] = x, y
-            c[3] *= 0.9
-            c[4] *= 0.9
+
+def track(cups, filters, found):
+    """칼만 필터로 컵 3개의 위치를 추적하고 번호를 유지하기"""
+    # 예측: 컵마다 다음 위치 계산
+    guess = [kf.predict()[:2, 0] for kf in filters]
+
+    if len(found) < 3:     # 컵이 겹치거나 가려지면 예측 위치로 버티기
+        for c, g in zip(cups, guess):
+            c[0], c[1] = float(g[0]), float(g[1])
         return
 
-    # 예상 위치와의 거리 합이 가장 작은 짝 고르기
+    # 짝짓기: 예측 위치와의 거리 합이 가장 작은 조합 고르기
     best = min(permutations(found), key=lambda f: sum(
         np.hypot(f[i][0] - guess[i][0], f[i][1] - guess[i][1])
         for i in range(3)))
-    for c, (x, y, r) in zip(cups, best):
-        c[:] = [x, y, r, x - c[0], y - c[1]]
+
+    # 보정: 예측 위치와 카메라로 잰 위치를 섞어 최종 위치 계산
+    for c, kf, (x, y, r) in zip(cups, filters, best):
+        fixed = kf.correct(np.array([[x], [y]], dtype=np.float32))
+        c[:] = [float(fixed[0, 0]), float(fixed[1, 0]), r]
 
 
 cap = open_camera()
@@ -133,9 +154,9 @@ while True:
     found = find_blobs(white, 3, 1500, 60000)
     if state == "READY":
         if len(found) == 3:
-            cups = [[x, y, r, 0, 0] for x, y, r in sorted(found)]
+            cups = [[x, y, r] for x, y, r in sorted(found)]
     elif state == "SHUFFLE":
-        track(cups, found)
+        track(cups, filters, found)
         trail.append((int(cups[ai][0]), int(cups[ai][1])))
 
     # 2. 공 찾기
@@ -155,6 +176,7 @@ while True:
             i, d = nearest_cup(*last_ball)
             if d < cups[i][2]:
                 ai, state = i, "SHUFFLE"
+                filters = [make_filter(c[0], c[1]) for c in cups]
 
     # 4. 사람의 선택: 검지 끝(8번 점)으로 컵을 1초 가리키기
     if state == "GUESS":
@@ -186,7 +208,7 @@ while True:
     for i in range(1, len(trail)):
         cv2.line(frame, trail[i - 1], trail[i], (0, 255, 255), 2)
     order = sorted(range(len(cups)), key=lambda i: cups[i][0])  # 왼쪽부터 1, 2, 3
-    for i, (x, y, r, _, _) in enumerate(cups):
+    for i, (x, y, r) in enumerate(cups):
         x, y, r = int(x), int(y), int(r)
         cv2.circle(frame, (x, y), r, (255, 100, 0), 2)
         if state == "GUESS":
