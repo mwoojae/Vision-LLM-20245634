@@ -1,0 +1,3 @@
+# 새로 설치할 것은 없다. 수업에서 만든 환경을 그대로 쓴다.
+#   .venv       : ultralytics, llama-cpp-python(CUDA), torch, tensorrt, opencv(시스템), pillow, requests
+#   .piper_venv : piper-tts

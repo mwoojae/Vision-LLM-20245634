@@ -1,0 +1,31 @@
+# 실행 환경과 모델
+venv/
+.venv/
+models/
+__pycache__/
+*.pt
+*.engine
+*.onnx
+*.gguf
+*.bin
+
+# 실행 기록
+logs/
+*.db
+*.csv
+*.log
+
+# 사진, 영상, 녹음
+*.jpg
+*.jpeg
+*.png
+*.mp4
+*.avi
+*.wav
+*.mp3
+
+# 비밀 정보
+.env
+.env.*
+*.key
+*.pem
