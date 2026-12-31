@@ -34,7 +34,8 @@ from config import Config
 from events import Detection, EventEngine, alert_text, with_josa
 from gemma import Gemma, GemmaError, crop_around, split_sentences
 from memory import Memory, answer, clean_neighbor, has_time_or_place, place_name, speakable
-from voice import KeyPress, SpeechSegmenter, parse_wake
+import voice
+from voice import ALARM, ANSWER, KeyPress, Recorder, Speaker, SpeechSegmenter, parse_wake
 
 SIZE, FPS = (640, 360), 10
 LEFT, RIGHT, FAR = (100, 200, 160, 260), (400, 200, 460, 260), (300, 60, 360, 120)
@@ -191,7 +192,8 @@ def at(hour, minute, day=30):
     return datetime(2026, 12, day, hour, minute).timestamp()
 
 
-NOW, WATCHED = at(17, 0), Config().watched
+NOW = at(17, 0)
+WATCHED = ("cell phone", "cup", "bottle", "book", "scissors", "remote", "mouse", "backpack")    # 설정과 상관없이 검사
 
 
 @pytest.fixture
@@ -301,6 +303,94 @@ def test_segmenter_ends_despite_background_talk():
 def test_key_repeat_counts_once():
     key = KeyPress()
     assert [key.pressed(t) for t in (0, 0.5, 0.53, 0.56, 2.0)] == [True, False, False, False, True]
+
+
+class FakeSpeaker(Speaker):
+    """Piper와 aplay 없이 무엇을 어떤 순서로 만들고 소리 냈는지만 적는다."""
+
+    def __init__(self):
+        super().__init__(Config(), audio=False)
+        self.tts, self.done = object(), []
+
+    def synthesize(self, text):
+        self.done.append(f"만듦:{text}")
+        return text.encode(), 22050
+
+
+class FakePlayer:
+    returncode = 0
+
+    def __init__(self, *args, **kwargs):
+        self.stdin = self
+
+    def write(self, data):
+        FakePlayer.log.append(f"소리:{data.decode()}")
+
+    __enter__ = lambda self: self
+    __exit__ = lambda self, *args: None
+    flush = close = terminate = poll = lambda self: None
+
+
+@pytest.fixture
+def speaker():
+    speaker, original = FakeSpeaker(), voice.subprocess
+    FakePlayer.log = speaker.done
+    voice.subprocess = type("Fake", (), {"Popen": FakePlayer, "PIPE": None})
+    speaker.start()
+    yield speaker
+    voice.subprocess = original
+
+
+def spoken(speaker):
+    speaker.queue.join()
+    return [line[3:] for line in speaker.done if line.startswith("소리:")]
+
+
+def test_first_sentence_sounds_before_second_is_made(speaker):
+    speaker.say("컵은 한가운데에 두셨어요. 노트북 옆이에요.")
+    speaker.queue.join()
+    assert speaker.done == ["만듦:컵은 한가운데에 두셨어요.", "소리:컵은 한가운데에 두셨어요.", "만듦:노트북 옆이에요.", "소리:노트북 옆이에요."]
+
+
+def test_alarm_waits_for_answer(speaker):
+    number = speaker.begin_question()
+    speaker.say("알림.", ALARM)
+    assert spoken(speaker) == []
+    speaker.say("대답 하나.", ANSWER)
+    speaker.say("대답 둘.", ANSWER)
+    speaker.end_question(number)
+    assert spoken(speaker) == ["대답 하나.", "대답 둘.", "알림."]
+    speaker.say("다음 알림.", ALARM)
+    assert spoken(speaker)[-1] == "다음 알림."
+
+
+def test_new_question_keeps_alarm_waiting(speaker):
+    first = speaker.begin_question()
+    speaker.say("알림.", ALARM)
+    second = speaker.begin_question()
+    speaker.end_question(first)
+    assert spoken(speaker) == []
+    speaker.end_question(second)
+    assert spoken(speaker) == ["알림."]
+
+
+def test_failed_recording_releases_alarm(speaker):
+    recorder = Recorder(Config(), speaker, None)
+    recorder._record = lambda: np.zeros(16000, np.float32)      # 아무 소리도 없는 녹음
+    recorder.toggle()
+    speaker.say("알림.", ALARM)
+    for _ in range(100):
+        if recorder.state == "idle":
+            break
+        time.sleep(0.02)
+    assert spoken(speaker) == ["소리가 들리지 않았습니다.", "다시 눌러서 말씀해 주세요.", "알림."]
+
+
+def test_confidence_differs_for_people():
+    from detector import sure_enough
+    sure = lambda name, score: sure_enough(Detection(name, LEFT, score), Config(min_confidence=0.25, other_confidence=0.4))
+    assert sure("cell phone", 0.3) and not sure("cell phone", 0.2)
+    assert sure("person", 0.5) and not sure("person", 0.3)
 
 
 # ---------- Gemma ----------

@@ -173,13 +173,14 @@ class Recorder:
         self.cfg, self.speaker, self.on_question = cfg, speaker, on_question
         self.state = "idle"             # idle / starting / recording / thinking
         self.lock = threading.Lock()
-        self.stop, self.begin = threading.Event(), 0.0
+        self.stop, self.begin, self.number = threading.Event(), 0.0, 0
 
     def toggle(self):
         with self.lock:
             if self.state == "idle":
                 self.state = "starting"
                 self.stop.clear()
+                self.number = self.speaker.begin_question()
                 self.speaker.hold(True)             # 자기 목소리가 녹음되지 않게 말을 멈춘다
                 threading.Thread(target=self._run, daemon=True).start()
             elif self.state == "recording":
@@ -216,6 +217,7 @@ class Recorder:
             self.speaker.say("마이크를 쓸 수 없습니다.", ANSWER)
         finally:
             self.speaker.hold(False)
+            self.speaker.end_question(self.number)  # 질문이 넘어갔으면 번호가 달라 아무 일도 하지 않는다
             self.state = "idle"
 
     def _record(self):
@@ -255,7 +257,10 @@ class KeyPress:
 
 # ------------------------------------------------------------------ 음성 합성
 class Speaker(threading.Thread):
-    """말할 문장을 우선순위 순서로 하나씩 소리 낸다. 경보는 대답보다 먼저 나온다."""
+    """말할 문장을 우선순위 순서로 하나씩 소리 낸다.
+
+    알림은 대답보다 먼저 나오지만, 질문을 받아 답하는 동안에는 미뤘다가 답이 끝난 뒤에 말한다.
+    """
 
     def __init__(self, cfg: Config, audio=True):
         super().__init__(daemon=True)
@@ -267,6 +272,8 @@ class Speaker(threading.Thread):
         self.free = threading.Event()               # 녹음 중에는 꺼 두어 말을 미룬다
         self.free.set()
         self.player = None
+        self.question, self.asking = 0, False       # 마지막 질문 번호, 답하는 중인지
+        self.later = []                             # 답이 끝날 때까지 미룬 알림
         self.after_answer = None                    # 대답 한 문장을 다 말한 뒤 부를 함수
         self.tts = self._load() if audio else None
 
@@ -286,6 +293,16 @@ class Speaker(threading.Thread):
     def say(self, text, priority=ANSWER, on_start=None):
         print(f"[젬마] {text}")
         self.queue.put((priority, next(self.order), text, on_start))
+
+    def begin_question(self) -> int:
+        """지금부터 답이 끝날 때까지 알림을 미룬다. end_question에 넘길 번호를 돌려준다."""
+        self.question += 1
+        self.asking = True
+        return self.question
+
+    def end_question(self, number):
+        """앞서 넣은 대답을 다 말한 뒤에 미룬 알림을 푼다. 그새 새 질문이 시작됐으면 풀지 않는다."""
+        self.queue.put((ANSWER, next(self.order), None, number))
 
     def hold(self, on):
         """녹음하는 동안 말을 멈춘다. 말하던 중이면 끊는다."""
@@ -320,10 +337,21 @@ class Speaker(threading.Thread):
     def run(self):
         while True:
             priority, _, text, on_start = self.queue.get()
+            if text is None:                        # end_question이 넣은 표시
+                if on_start == self.question:
+                    self.asking = False
+                    for alarm in self.later:
+                        self.queue.put((ALARM, next(self.order), alarm, None))
+                    self.later = []
+                self.queue.task_done()
+                continue
             try:
-                finished = self._speak(text, on_start)
-                if not finished and priority == ALARM:      # 녹음 때문에 끊긴 알림은 다시 말한다
-                    self.queue.put((priority, next(self.order), text, None))
+                finished = self._speak(text, on_start, priority)
+                if not finished and priority == ALARM:      # 미뤘거나 녹음 때문에 끊긴 알림은 다시 말한다
+                    if self.asking:
+                        self.later.append(text)
+                    else:
+                        self.queue.put((priority, next(self.order), text, None))
             except Exception as error:
                 print(f"[음성] 출력 실패: {error}")
             finally:
@@ -334,13 +362,20 @@ class Speaker(threading.Thread):
                     self.after_answer()
                 self.queue.task_done()
 
-    def _speak(self, text, on_start):
+    def _speak(self, text, on_start, priority=ANSWER):
+        """끝까지 말했으면 True. 첫 문장부터 소리 내고, 다음 문장은 그동안 만든다."""
         started = lambda: on_start() if on_start else None
+        wait = lambda: priority == ALARM and self.asking
+        if wait():
+            return False
         if not self.tts:
             started()
             return True
-        sound, rate = self.synthesize(text)
+        first, *rest = re.split(r"(?<=[.!?])\s+", text.strip())
+        sound, rate = self.synthesize(first)
         self.free.wait()
+        if wait():                                  # 소리를 만드는 사이에 질문이 시작됐다
+            return False
         self.busy_since = time.monotonic()
         started()
         with subprocess.Popen(["aplay", "-q", "-D", self.cfg.speaker_device, "-f", "S16_LE", "-r", str(rate),
@@ -349,6 +384,12 @@ class Speaker(threading.Thread):
                 self.player.terminate()
             try:
                 self.player.stdin.write(sound)
+                self.player.stdin.flush()
+                for sentence in rest:
+                    if self.player.poll() is not None:
+                        break
+                    self.player.stdin.write(self.synthesize(sentence)[0])
+                    self.player.stdin.flush()
                 self.player.stdin.close()
             except BrokenPipeError:
                 pass                                # 녹음을 시작해서 끊었다

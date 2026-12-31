@@ -40,11 +40,13 @@ class Config:
     # ---------- YOLO ----------
     detect_model: str = "yolo11n_int8.engine"    # FP16 엔진에는 클래스 이름이 없어 INT8을 쓴다
     image_size: int = 640
-    min_confidence: float = 0.4
+    min_confidence: float = 0.25    # 기억할 물건. 0.5m에서 잰 값 (docs/measurements.md)
+    other_confidence: float = 0.4   # 사람과 주변 물건. 헛것을 사람으로 보면 '두고 나감'을 놓친다
 
     # ---------- 물건 기억 ----------
-    # 기억할 물건. measure_objects.py로 잰 뒤 잘 잡히는 것만 남긴다
-    watched: tuple = ("cell phone", "cup", "bottle", "book", "scissors", "remote", "mouse", "backpack")
+    # 기억할 물건. 늘리려면 위 KOREAN_NAMES에 있는 영어 이름을 더한다
+    # 바로 더할 수 있는 것: "book", "scissors", "remote", "mouse", "backpack"
+    watched: tuple = ("cell phone", "cup", "bottle")
     place_hold: float = 1.5         # 새 자리에 이만큼(초) 멈춰 있으면 내려놓은 것
     held_hold: float = 4.0          # 사람 몸 앞이면 들고 있는 것일 수 있어 더 오래 본다
     removed_hold: float = 2.0       # 놓기 전의 빈 자리가 이만큼(초) 보이면 집어 간 것
@@ -66,7 +68,7 @@ class Config:
     voice_mode: str = "key"         # key: 키를 눌러 녹음 시작·끝 / wake: "젬마야"라고 불러서 질문
     wake_words: tuple = ("젬마", "잼마", "제마", "재마", "겜마", "젤마", "gemma")
     awake_seconds: float = 8.0      # 답한 뒤 이 시간(초) 안에는 호출어 없이 이어서 질문 가능
-    stt_threads: int = 6
+    stt_threads: int = 4            # YOLO와 함께 돌 때는 6개보다 4개가 빠르고 고르다
     stt_audio_ctx: int = 512        # 앞 10초만 계산해 빨라진다 (1500이면 30초 전체)
     # 자주 나올 말을 미리 알려 주면 짧은 물건 이름을 덜 틀린다
     stt_prompt: str = ("휴대폰 어디 있어? 컵 어디 있어? 병 어디 있어? 책 어디 뒀어? "

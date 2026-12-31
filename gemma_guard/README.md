@@ -84,6 +84,8 @@ cd ~/vision-llm/gemma_guard
 
 결과는 `logs/objects.csv`와 `logs/quick.csv`에 쌓입니다. 잘 잡히는 것만 `config.py`의 `watched`에 남깁니다.
 
+지금은 휴대폰, 컵, 물병 세 개이고, **카메라에서 약 0.5m**에 놓는 것을 기준으로 맞췄습니다. 물건을 늘리려면 `watched`에 이름을 더합니다. 예: `("cell phone", "cup", "bottle", "book")`
+
 ## 검사
 
 ```bash
@@ -102,7 +104,9 @@ cd ~/vision-llm/gemma_guard
 | Whisper | 다른 작업이 없을 때 약 1.3초. 영상과 Gemma가 함께 돌면 더 느림 |
 | 합성 음성 질문 16개의 물건 이름 인식 | 15개 (소음 없는 파일 입력) |
 
-구간별 속도는 [docs/measurements.md](docs/measurements.md), 진행 상황은 [docs/next_steps.md](docs/next_steps.md)에 있습니다.
+질문에 답하는 동안 생긴 알림은 답이 끝난 뒤에 말합니다. 첫 음성까지의 시간은 `./start_gemma.sh`를 켠 뒤 `../.venv/bin/python measure_latency.py 이름표`로 다시 잴 수 있습니다.
+
+속도와 탐지율은 [docs/measurements.md](docs/measurements.md), 진행 상황은 [docs/next_steps.md](docs/next_steps.md)에 있습니다.
 
 **아직 확인하지 못한 것:** 실제 카메라에서의 이벤트 판정, 사람이 마이크에 직접 말했을 때의 인식률.
 

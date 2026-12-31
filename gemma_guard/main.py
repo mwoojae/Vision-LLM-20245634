@@ -84,11 +84,18 @@ class Brain(threading.Thread):
     def ask(self, question, stt_seconds=0.0):
         asked = time.perf_counter()
         first = lambda: self.log.latency("질문 끝→첫 음성", stt_seconds + time.perf_counter() - asked)
-        text = answer(question, self.memory, self.scene.snapshot()[2], self.cfg.watched, time.time())
-        if text:                                    # 기록으로 답할 수 있으면 Gemma를 기다리지 않는다
-            self.speaker.say(text, ANSWER, first)
-        else:
-            self.queue.put((0, next(self.order), self._look, (question, first)))
+        number, text = self.speaker.begin_question(), None
+        try:
+            text = answer(question, self.memory, self.scene.snapshot()[2], self.cfg.watched, time.time())
+            if text:                                # 기록으로 답할 수 있으면 Gemma를 기다리지 않는다
+                self.speaker.say(text, ANSWER, first)
+            else:
+                self.queue.put((0, next(self.order), self._answer_by_look, (question, first, number)))
+        except Exception:
+            self.speaker.end_question(number)
+            raise
+        if text:
+            self.speaker.end_question(number)
 
     def describe(self, row_id, event, frame, detections):
         self.queue.put((1, next(self.order), self._neighbor, (row_id, event, frame, detections)))
@@ -102,6 +109,12 @@ class Brain(threading.Thread):
                 print(f"[Gemma] 처리 실패: {error}")
             finally:
                 self.queue.task_done()
+
+    def _answer_by_look(self, question, first, number):
+        try:
+            self._look(question, first)
+        finally:
+            self.speaker.end_question(number)
 
     def _look(self, question, first):
         frame, facts, _ = self.scene.snapshot()
