@@ -52,6 +52,7 @@ class Config:
     removed_hold: float = 2.0       # 놓기 전의 빈 자리가 이만큼(초) 보이면 집어 간 것
     unsure_hold: float = 10.0       # 놓기 전 빈 자리의 모습과 다르면(가만히 있는 손 등) 이만큼(초) 기다린다
     move_window: float = 60.0       # 집어 간 뒤 이 시간(초) 안에 다른 자리에 놓으면 자리 옮김
+    left_alert: bool = False        # '두고 나감'을 판정할지. 카메라에 사람 몸이 보일 때만 켠다 (True)
     left_hold: float = 5.0          # 사람이 이만큼(초) 화면에 없으면 나간 것
     near_ratio: float = 0.15        # 화면 너비의 15% 안에 있으면 '가까이'
     dup_hold: float = 1.0           # 같은 종류가 이만큼(초) 두 개로 보이면 알린다

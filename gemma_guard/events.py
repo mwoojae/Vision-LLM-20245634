@@ -364,6 +364,8 @@ class EventEngine:
 
     def _left_behind(self, now):
         """사람이 화면에서 나간 뒤에도 제자리에 있는 물건. 한 번 놓을 때마다 한 번만 알린다."""
+        if not self.cfg.left_alert:             # 책상만 비추면 자리에 있어도 나간 것으로 본다
+            return []
         events, away = [], now - self.people_seen
         for name, slot in self.slots.items():
             item = slot.item

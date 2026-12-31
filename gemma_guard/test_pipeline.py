@@ -146,15 +146,21 @@ def test_put_down_again_much_later_is_placed():
 
 
 def test_left_behind_once():
-    world = World().run(5, person=PERSON_AWAY).run(1, hand=LEFT, person=PERSON_AWAY)
+    world = World(Config(left_alert=True)).run(5, person=PERSON_AWAY).run(1, hand=LEFT, person=PERSON_AWAY)
     world.run(3, cups=[LEFT], person=PERSON_AWAY).run(4, cups=[LEFT])
     assert world.kinds == ["placed"]
     world.run(10, cups=[LEFT]).run(3, cups=[LEFT], person=PERSON_AWAY).run(10, cups=[LEFT])
     assert world.kinds == ["placed", "left"]
 
 
-def test_taken_along_is_not_left_behind():
+def test_left_behind_is_off_by_default():
     world = World().run(5, person=PERSON_AWAY).run(1, hand=LEFT, person=PERSON_AWAY)
+    world.run(3, cups=[LEFT], person=PERSON_AWAY).run(20, cups=[LEFT])
+    assert world.kinds == ["placed"]
+
+
+def test_taken_along_is_not_left_behind():
+    world = World(Config(left_alert=True)).run(5, person=PERSON_AWAY).run(1, hand=LEFT, person=PERSON_AWAY)
     world.run(3, cups=[LEFT], person=PERSON_AWAY).run(1, hand=LEFT, person=PERSON_AWAY).run(10)
     assert "left" not in world.kinds and world.kinds[-1] == "picked"
 
